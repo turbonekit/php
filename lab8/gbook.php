@@ -1,121 +1,97 @@
 <?php
 declare(strict_types=1);
 
-$config = __DIR__ . '/config.php';
-if (!is_file($config) || !extension_loaded('mysqli') || !extension_loaded('mbstring')) {
-	http_response_code(503);
-	exit('Для гостевой книги нужны config.php и расширения PHP mysqli и mbstring.');
+require_once __DIR__ . '/config.php';
+
+$link = mysqli_connect(DB_HOST, DB_USER, DB_PASSWORD, DB_NAME);
+if (!$link) {
+    die('Ошибка подключения: ' . mysqli_connect_error());
 }
-require_once $config;
 
-session_start();
-$_SESSION['gbook_token'] ??= bin2hex(random_bytes(32));
-$token = $_SESSION['gbook_token'];
-session_write_close();
+mysqli_set_charset($link, DB_CHARSET);
 
-$name = '';
-$email = '';
-$message = '';
-$error = '';
+/**
+ * Очищает данные формы.
+ *
+ * @param mysqli $link Соединение с БД.
+ * @param string $data Входные данные.
+ * @return string Очищенные данные.
+ */
+function cleanInput(mysqli $link, string $data): string
+{
+    $data = trim($data);
+    $data = htmlspecialchars($data, ENT_QUOTES, 'UTF-8');
+    return mysqli_real_escape_string($link, $data);
+}
 
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-try {
-	$db = mysqli_connect(DB_HOST, DB_USER, DB_PASSWORD, DB_NAME, DB_PORT);
-	mysqli_set_charset($db, DB_CHARSET);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $name  = cleanInput($link, $_POST['name'] ?? '');
+    $email = cleanInput($link, $_POST['email'] ?? '');
+    $msg   = cleanInput($link, $_POST['msg'] ?? '');
 
-	if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-		$name = trim((string) filter_input(INPUT_POST, 'name'));
-		$email = trim((string) filter_input(INPUT_POST, 'email'));
-		$message = trim((string) filter_input(INPUT_POST, 'msg'));
-		$submittedToken = filter_input(INPUT_POST, 'token');
+    $query = "INSERT INTO msgs (name, email, msg) VALUES ('$name', '$email', '$msg')";
+    mysqli_query($link, $query);
 
-		if (!is_string($submittedToken) || !hash_equals($token, $submittedToken)) {
-			$error = 'Форма устарела. Обновите страницу и попробуйте ещё раз.';
-		} elseif ($name === '' || mb_strlen($name, 'UTF-8') > 100) {
-			$error = 'Введите имя длиной от 1 до 100 символов.';
-		} elseif (strlen($email) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-			$error = 'Введите корректный адрес электронной почты.';
-		} elseif ($message === '' || strlen($message) > 65535) {
-			$error = 'Введите сообщение размером до 65 535 байт.';
-		} else {
-			$sqlName = mysqli_real_escape_string($db, $name);
-			$sqlEmail = mysqli_real_escape_string($db, $email);
-			$sqlMessage = mysqli_real_escape_string($db, $message);
-			mysqli_query($db, "INSERT INTO msgs (name, email, msg) VALUES ('$sqlName', '$sqlEmail', '$sqlMessage')");
+    header('Location: ' . $_SERVER['PHP_SELF']);
+    exit;
+}
 
-			header('Location: gbook.php', true, 303);
-			exit;
-		}
-		http_response_code(422);
-	}
 
-	if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['delete'])) {
-		$id = filter_input(INPUT_GET, 'delete', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-		$submittedToken = filter_input(INPUT_GET, 'token');
+if (isset($_GET['del'])) {
+    $delId = (int) $_GET['del'];
 
-		if (!is_int($id) || !is_string($submittedToken) || !hash_equals($token, $submittedToken)) {
-			http_response_code(400);
-			$error = 'Некорректный запрос на удаление записи.';
-		} else {
-			$stmt = $db->prepare('DELETE FROM msgs WHERE id = ?');
-			$stmt->bind_param('i', $id);
-			$stmt->execute();
-
-			header('Location: gbook.php', true, 303);
-			exit;
-		}
-	}
-
-	$messages = mysqli_query($db, 'SELECT id, name, email, msg FROM msgs ORDER BY id DESC');
-	mysqli_close($db);
-} catch (mysqli_sql_exception) {
-	http_response_code(503);
-	exit('База данных недоступна. Проверьте подключение и наличие таблицы msgs.');
+    if ($delId > 0) {
+        $queryDelete = "DELETE FROM msgs WHERE id = $delId";
+        mysqli_query($link, $queryDelete);
+        
+        header('Location: ' . $_SERVER['PHP_SELF']);
+        exit;
+    }
 }
 ?>
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Гостевая книга</title>
+    <meta charset="UTF-8">
+    <title>Гостевая книга</title>
 </head>
 <body>
-	<a href="index.html">← К лабораторной</a>
-	<h1>Гостевая книга</h1>
 
-	<?php if ($error !== ''): ?>
-		<p role="alert"><?= htmlspecialchars($error) ?></p>
-	<?php endif; ?>
+<h1>Гостевая книга</h1>
 
-	<form action="gbook.php" method="post">
-		<input type="hidden" name="token" value="<?= $token ?>">
-		<p>
-			<label for="name">Ваше имя</label><br>
-			<input id="name" name="name" type="text" maxlength="100" value="<?= htmlspecialchars($name) ?>" required>
-		</p>
-		<p>
-			<label for="email">Ваш e-mail</label><br>
-			<input id="email" name="email" type="email" maxlength="100" value="<?= htmlspecialchars($email) ?>" required>
-		</p>
-		<p>
-			<label for="msg">Сообщение</label><br>
-			<textarea id="msg" name="msg" cols="50" rows="5" required><?= htmlspecialchars($message) ?></textarea>
-		</p>
-		<button type="submit">Добавить!</button>
-	</form>
+<form action="<?php echo $_SERVER['PHP_SELF']; ?>" method="post">
+    Ваше имя:<br>
+    <input type="text" name="name" required><br>
+    Ваш E-mail:<br>
+    <input type="email" name="email" required><br>
+    Сообщение:<br>
+    <textarea name="msg" cols="50" rows="5" required></textarea><br>
+    <br>
+    <input type="submit" value="Добавить!">
+</form>
 
-	<h2>Сообщения</h2>
-	<p>Всего записей: <?= mysqli_num_rows($messages) ?></p>
-	<?php while ($entry = mysqli_fetch_assoc($messages)): ?>
-		<article>
-			<h3><?= htmlspecialchars($entry['name']) ?></h3>
-			<p><?= htmlspecialchars($entry['email']) ?></p>
-			<p><?= nl2br(htmlspecialchars($entry['msg'])) ?></p>
-			<a href="gbook.php?delete=<?= (int) $entry['id'] ?>&amp;token=<?= $token ?>"
-				onclick="return confirm('Удалить эту запись?')">Удалить</a>
-		</article>
-	<?php endwhile; ?>
+<hr>
+
+<?php
+$querySelect = "SELECT * FROM msgs ORDER BY id DESC";
+$result = mysqli_query($link, $querySelect);
+
+if ($result) {
+    $count = mysqli_num_rows($result);
+    echo "<p>Всего сообщений: {$count}</p>";
+
+    while ($row = mysqli_fetch_assoc($result)) {
+        echo "<div style='border:1px solid #ccc; margin:10px 0; padding:10px;'>";
+        echo "<strong>" . $row['name'] . "</strong> (" . $row['email'] . ")<br>";
+        echo "<p>" . $row['msg'] . "</p>";
+        echo "<a href='?del=" . $row['id'] . "' onclick=\"return confirm('Удалить сообщение?');\">Удалить</a>";
+        echo "</div>";
+    }
+}
+
+mysqli_close($link);
+?>
+
 </body>
 </html>
