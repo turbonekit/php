@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 
-if (!isset($_SESSION['visitedPages']))
-	$_SESSION['visitedPages'] = [];
+$page = basename($_SERVER['SCRIPT_NAME']);
 
+if (!isset($_SESSION['visited_pages']) || !is_array($_SESSION['visited_pages'])) {
+	$_SESSION['visited_pages'] = [];
+}
 
-$currentPage = $_SERVER['REQUEST_URI'];
-
-$_SESSION['visitedPages'][] = $currentPage;
+$_SESSION['visited_pages'][] = $page;

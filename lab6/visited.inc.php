@@ -1,16 +1,15 @@
 <?php
 declare(strict_types=1);
 
-
-echo "<h2>Список посещённых страниц</h2>";
-
-
-if (isset($_SESSION['visitedPages']) && count($_SESSION['visitedPages']) > 0) {
-    
-	echo "<ul>";
-    foreach ($_SESSION['visitedPages'] as $page)
-        echo "<li>$page</li>";
-    echo "</ul>";
-	
-} else
-    echo "<p>Вы пока не посетили ни одну страницу :(</p>";
+$pageTitles = [
+	'page1.php' => 'Страница 1',
+	'page2.php' => 'Страница 2',
+	'page3.php' => 'Страница 3',
+];
+?>
+<h2>Список посещённых страниц</h2>
+<ol>
+	<?php foreach ($_SESSION['visited_pages'] ?? [] as $visitedPage): ?>
+		<li><?= htmlspecialchars($pageTitles[$visitedPage] ?? $visitedPage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></li>
+	<?php endforeach; ?>
+</ol>
